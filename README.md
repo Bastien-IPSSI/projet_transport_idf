@@ -29,10 +29,17 @@ Le stockage HDFS persiste dans les volumes Docker. `docker compose down` n'effac
 
 Chaque membre peut créer son `.env` à partir de `.env.example` et renseigner `PRIM_API_KEY`. La clé est destinée au producteur de la personne C. Kafka est accessible aux conteneurs sur `kafka:9092` et à l'hôte sur `localhost:29092`. Le topic est `prim.passages`.
 
-Le service `producer` attend le fichier `producer/producer.py` de la personne C. Son traitement Spark Streaming pourra être lancé avec le connecteur de même version que Spark :
+Le service `producer` démarre avec `docker compose up` : il interroge l'API PRIM toutes les 60 s pour 8 grandes gares et publie un message par passage dans `prim.passages`. Pour vérifier :
 
 ```powershell
-docker compose exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.7 /opt/jobs/streaming/stream_passages.py
+docker compose logs producer --tail 5
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic prim.passages --max-messages 2
+```
+
+Le traitement Spark Streaming écrit les passages en Parquet dans `/data/streaming/passages` (l'init doit avoir été lancée pour créer les dossiers HDFS). Il se lance avec le connecteur de même version que Spark :
+
+```powershell
+docker compose exec spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 --conf spark.jars.ivy=/tmp/.ivy2 --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.7 /opt/jobs/streaming/stream_passages.py
 ```
 
 ## Données

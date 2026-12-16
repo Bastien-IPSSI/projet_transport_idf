@@ -88,6 +88,7 @@ services:
     environment:
       PRIM_API_KEY: ${PRIM_API_KEY:-}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      POLL_SECONDS: ${POLL_SECONDS:-60}
     volumes:
       - ./producer:/opt/producer:ro
     depends_on:
