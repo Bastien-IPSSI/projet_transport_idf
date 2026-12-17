@@ -16,12 +16,12 @@ def home():
     with st.container(border=True):
         st.subheader("Fréquentation")
         st.write("Suivez l’évolution des validations, les gares les plus fréquentées et les titres utilisés.")
-        st.page_link(FREQUENTATION, label="Explorer les validations", icon="📊")
+        st.page_link(FREQUENTATION, label="Explorer les validations")
 
     if HAS_REALTIME:
         with st.container(border=True):
             st.subheader("Temps réel")
-            st.page_link(TEMPS_REEL, label="Consulter les prochains passages", icon="🚉")
+            st.page_link(TEMPS_REEL, label="Consulter les prochains passages")
 
     with st.expander("Référentiel des lignes"):
         try:
@@ -38,7 +38,7 @@ def home():
             )
 
 
-st.set_page_config(page_title="Transport IDF", page_icon="🚇", layout="wide")
+st.set_page_config(page_title="Transport IDF", layout="wide")
 pages = [st.Page(home, title="Accueil", default=True), st.Page(FREQUENTATION, title="Fréquentation")]
 if HAS_REALTIME:
     pages.append(st.Page(TEMPS_REEL, title="Temps réel"))

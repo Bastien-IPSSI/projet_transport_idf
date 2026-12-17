@@ -15,7 +15,9 @@ st.caption("Source : API PRIM « prochains passages », collectée dans Kafka pu
 
 def code_ligne(serie):
     """STIF:Line::C01742: -> C01742 (format commun avec le référentiel des lignes)."""
-    return serie.astype(str).str.extract(r"(C\d+)", expand=False)
+    identifiants = serie.astype("string").str.strip().replace("", pd.NA)
+    code = identifiants.str.extract(r"^(?:STIF:Line::)?(C\d+):?$", expand=False)
+    return code.fillna(identifiants)
 
 
 @st.cache_data(ttl=60)
@@ -70,13 +72,19 @@ def page():
         derniere_fenetre = retards["fenetre_debut"].max()
         fen = retards[retards["fenetre_debut"] == derniere_fenetre].copy()
         fen["somme"] = fen["retard_moyen_s"] * fen["nb_passages"]
-        par_ligne = fen.groupby("ligne", as_index=False)[["somme", "nb_passages"]].sum()
+        par_ligne = fen.groupby("code_ligne", as_index=False).agg(
+            ligne=("ligne", "first"), somme=("somme", "sum"), nb_passages=("nb_passages", "sum"),
+        )
+        par_ligne = par_ligne[par_ligne["nb_passages"].gt(0)].copy()
         par_ligne["retard_min"] = (par_ligne["somme"] / par_ligne["nb_passages"] / 60).round(1)
         par_ligne = par_ligne.sort_values("retard_min").tail(15)
+        code = par_ligne["code_ligne"]
+        nom = par_ligne["ligne"]
+        par_ligne["ligne_affichee"] = nom.where(nom.eq(code), nom + " (" + code + ")")
         st.subheader(f"Retard moyen par ligne ({derniere_fenetre:%H:%M})")
         fig = px.bar(
-            par_ligne, x="retard_min", y="ligne", orientation="h",
-            labels={"retard_min": "Retard moyen (min)", "ligne": ""},
+            par_ligne, x="retard_min", y="ligne_affichee", orientation="h",
+            labels={"retard_min": "Retard moyen (min)", "ligne_affichee": ""},
             hover_data={"nb_passages": True},
             color_discrete_sequence=[BLEU],
         )

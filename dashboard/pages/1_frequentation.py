@@ -34,7 +34,7 @@ def show_chart(figure, height, key):
     st.plotly_chart(figure, key=key, width="stretch", config={"displaylogo": False})
 
 
-def show_trend(daily):
+def show_trend(daily, first_year, last_year):
     st.subheader("Évolution des validations")
     networks, frequency = st.columns([2, 1])
     with networks:
@@ -44,29 +44,65 @@ def show_trend(daily):
     with frequency:
         period = st.radio("Regroupement", ["Mois", "Jour"], horizontal=True)
 
-    visible = daily[daily["reseau"].isin(selected)]
-    if visible.empty:
+    if not selected:
         st.info("Sélectionnez un réseau pour afficher l’évolution des validations.")
         return
 
+    visible = daily[daily["date"].dt.year.between(first_year, last_year) & daily["reseau"].isin(selected)]
+    by_month = period == "Mois"
+    if visible.empty and not by_month:
+        st.info("Aucune validation renseignée pour les réseaux et la période sélectionnés.")
+        return
+
     count, days = st.columns(2)
-    count.metric("Validations affichées", format_count(visible["nb_validations"].sum()))
+    total = format_count(visible["nb_validations"].sum()) if not visible.empty else "–"
+    count.metric("Validations affichées", total)
     days.metric("Jours renseignés", format_count(visible["date"].nunique()))
 
-    by_month = period == "Mois"
-    dates = visible["date"].dt.to_period("M").dt.to_timestamp() if by_month else visible["date"]
-    trend = visible.assign(date=dates).groupby(["date", "reseau"])["nb_validations"].sum()
-    calendar = pd.date_range(dates.min(), dates.max(), freq="MS" if by_month else "D")
+    if by_month:
+        dates = visible["date"].dt.to_period("M").dt.to_timestamp()
+        calendar = pd.date_range(pd.Timestamp(first_year, 1, 1), pd.Timestamp(last_year, 12, 1), freq="MS")
+    else:
+        dates = visible["date"]
+        calendar = pd.date_range(dates.min(), dates.max(), freq="D")
+
+    trend = visible.assign(jour=visible["date"], date=dates).groupby(["date", "reseau"]).agg(
+        nb_validations=("nb_validations", "sum"), jours_renseignes=("jour", "nunique"),
+    )
     grid = pd.MultiIndex.from_product([calendar, selected], names=["date", "reseau"])
     trend = trend.reindex(grid).reset_index()
 
+    if by_month:
+        days_present = trend["jours_renseignes"].fillna(0).astype(int)
+        days_expected = trend["date"].dt.days_in_month
+        trend["couverture"] = days_present.astype(str) + " / " + days_expected.astype(str)
+        incomplete = days_present.lt(days_expected)
+
     figure = px.line(
         trend, x="date", y="nb_validations", color="reseau", line_dash="reseau",
-        labels=LABELS, color_discrete_map=COLORS, markers=len(calendar) <= 31,
+        labels={**LABELS, "couverture": "Jours renseignés"}, color_discrete_map=COLORS,
+        hover_data=["couverture"] if by_month else None, markers=len(calendar) <= 31,
     )
+    if by_month:
+        for trace in figure.data:
+            partial = incomplete[trend["reseau"].eq(trace.name)]
+            trace.update(mode="lines+markers", marker=dict(
+                symbol=["circle-open" if value else "circle" for value in partial],
+                size=[10 if value else 4 for value in partial],
+            ))
     figure.update_traces(connectgaps=False)
     figure.update_layout(legend=dict(orientation="h", y=1.02, yanchor="bottom"))
     show_chart(figure, 350, "evolution")
+
+    if by_month and incomplete.any():
+        st.caption("Les points cerclés indiquent des totaux partiels. Un mois sans données laisse un trou dans la courbe.")
+        details = trend.loc[incomplete, ["date", "reseau", "couverture"]].copy()
+        details["date"] = details["date"].dt.strftime("%m/%Y")
+        with st.expander(f"Mois incomplets par réseau ({len(details)})"):
+            st.dataframe(
+                details.rename(columns={"date": "Mois", "reseau": "Réseau", "couverture": "Jours renseignés"}),
+                hide_index=True,
+            )
 
 
 def station_map(located):
@@ -182,7 +218,7 @@ def show_tickets(first_year, last_year):
     show_chart(figure, max(340, 26 * len(totals) + 60), "titres")
 
 
-st.set_page_config(page_title="Fréquentation · Transport IDF", page_icon="🚇", layout="wide")
+st.set_page_config(page_title="Fréquentation · Transport IDF", layout="wide")
 st.title("Fréquentation")
 
 daily = read_export("validations_par_jour.parquet", ["date", "reseau", "nb_validations"])
@@ -203,7 +239,7 @@ if len(years) > 1:
 else:
     st.caption(f"Année disponible · {first_year}")
 
-show_trend(daily[daily["date"].dt.year.between(first_year, last_year)])
+show_trend(daily, first_year, last_year)
 st.divider()
 show_stations(first_year, last_year)
 st.divider()
