@@ -113,12 +113,17 @@ def normalize_validations(raw, network):
         F.try_to_timestamp(day, F.lit("d/M/yy")),
     ).cast("date")
     title = F.upper(F.trim(F.col("categorie_titre")))
-    count_text = F.regexp_replace(F.lower(F.trim(F.col("nb_vald"))), r"[\s\u00a0\u202f]+", " ")
+    count_text = F.trim(F.regexp_replace(F.lower(F.col("nb_vald")), r"[\s\u00a0\u202f]+", " "))
+
+    # Certains fichiers IDFM séparent les milliers par des espaces, par exemple « 2 093 ».
+    grouped_integer = r"^[+-]?[0-9]{1,3}( [0-9]{3})+$"
+    raw = raw.withColumn(
+        "nb_vald",
+        F.when(count_text.rlike(grouped_integer), F.regexp_replace(count_text, " ", "")).otherwise(count_text),
+    )
 
     # IDFM masque les valeurs de 1 à 4. On utilise 2 pour les agrégats.
-    count = F.when(count_text == "moins de 5", F.lit(2)).otherwise(
-        F.expr("try_cast(trim(nb_vald) AS BIGINT)")
-    )
+    count = F.when(F.col("nb_vald") == "moins de 5", F.lit(2)).otherwise(F.expr("try_cast(nb_vald AS BIGINT)"))
     return raw.select(
         date.alias("date"),
         F.year(date).alias("annee"),
