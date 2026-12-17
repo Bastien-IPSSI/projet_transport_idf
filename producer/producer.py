@@ -17,7 +17,9 @@ API_URL = "https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring"
 API_KEY = os.environ["PRIM_API_KEY"]
 BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "kafka:9092")
 TOPIC = os.environ.get("KAFKA_TOPIC", "prim.passages")
-POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "60"))
+# Le quota constaté est d'environ 1 000 requêtes par jour et par clé :
+# 8 gares toutes les 900 s = 768 requêtes par jour. Pour la démo, passer à 60 s pendant 1 h.
+POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "900"))
 
 # Zones de correspondance (ZdC) du référentiel IDFM : STIF:StopArea:SP:<zdcid>:
 # Grandes gares RER / Transilien, où l'heure théorique est en général fournie.
@@ -95,6 +97,12 @@ def main():
                 for message in passages(zdc_id, nom, ts_collecte):
                     producteur.send(TOPIC, key=message["arret_id"], value=message)
                     total += 1
+            except requests.HTTPError as erreur:
+                if erreur.response is not None and erreur.response.status_code == 429:
+                    # Quota journalier de la clé atteint : inutile d'appeler les autres gares
+                    print("Quota API atteint (429), collecte suspendue jusqu'au prochain tour", flush=True)
+                    break
+                print(f"[{nom}] erreur : {erreur}", flush=True)
             except (requests.RequestException, KeyError, ValueError) as erreur:
                 print(f"[{nom}] erreur : {erreur}", flush=True)
         producteur.flush()
